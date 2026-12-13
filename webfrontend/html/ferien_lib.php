@@ -465,7 +465,7 @@ function fer_zweitschrift_ziehen($quelle, $ziel, array $neu, array $felder, $rec
      * 18.09.2026 in WSL unter ulimit -f 0 (Pruefung-FerienFeiertage-1.2.14,
      * Fall P5; Bauart Bestand-2026-09-18/klasse-D, Abschnitt 4b). Deshalb wie
      * fer_json_schreiben(): Nebendatei, dann rename(). Die Nebendatei bekommt
-     * die Rechte VOR dem Inhalt, und zwar die der Quelle (CLAUDE.md 9:
+     * die Rechte VOR dem Inhalt, und zwar die der Quelle (Hausregeln 9:
      * gleiche Rechte wie das Original) - copy() legte eine fehlende
      * Zweitschrift mit den Vorgaberechten an, gemessen 644 neben einer
      * Konfiguration mit 600 (Fall P7). */
