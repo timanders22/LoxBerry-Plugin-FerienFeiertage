@@ -53,6 +53,8 @@
  * Oberflaeche zeigt dieselben Ansichten hinter der Anmeldung (index.php?ansicht=..., fer_ansicht()).
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen();
 require_once __DIR__ . '/ferien_lib.php';
 
 /* C16 (1.2.16): die Bibliothek stellt beim Einbinden keine Zeitzone mehr ein.
@@ -193,6 +195,7 @@ if (isset($_GET['say'])) {
     /* Gruppe 1 / MQTT (1.2.27; Entwurf ff E8): die Verarbeitung steht in fer_befehl_ansage() - derselben Funktion,
      * die die Befehlsbruecke fuer ferien/befehl/ansage ruft. Antwort unveraendert. */
     $fer_b = fer_befehl_ansage('http');
+    schaubild_band_merken('http', 'ansage', '1', $fer_b['ok'], $fer_b['grund']);
     $text = $fer_b['text'];
     /* Nr. 36 b, Stufe 2: gesprochen ueber die gemeinsame Sprachausgabe; die Antwort
      * bleibt in der Form bis 1.2.22 (fer_say_zusatz()). Vom Ansagetext nur seine Laenge;
@@ -225,7 +228,8 @@ if (isset($_GET['ptest'])) {
      * statt bis zu einer Minute auf den Cron zu warten: ueber HTTP holt sich der Miniserver den Merker beim naechsten
      * Abruf; ueber MQTT muss ihn das Plugin schicken - und ein Test, der erst eine Minute spaeter wirkt, sieht aus wie
      * ein Test, der nicht wirkt. Antwort unveraendert. */
-    fer_befehl_testpush('http');
+    $fer_b = fer_befehl_testpush('http');
+    schaubild_band_merken('http', 'testpush', '1', $fer_b['ok'], $fer_b['grund']);
     echo "PTEST;OK=1;DAUER=300\nHinweis: Loxone pollt alle 300 s - die Push-Nachricht kommt innerhalb von 5 Minuten,\nsofern der Test-Benachrichtigungsbaustein laut Anleitung (Schritt 4) verdrahtet ist.\n";
     exit;
 }

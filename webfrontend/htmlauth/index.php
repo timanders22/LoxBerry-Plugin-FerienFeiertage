@@ -10,6 +10,9 @@
  * tragen hier ALLE Variablen ein fe_-Praefix.
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen(array('own_bis' => 1, 'own_name' => 1, 'own_typ' => 1, 'own_von' => 1, 'tts_ziel_art' => 1, 'tts_ziel_ein' => 1,
+    'tts_ziel_laut' => 1, 'tts_ziel_loeschen' => 1, 'tts_ziel_sprache' => 1, 'tts_ziel_wo' => 1));
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 ini_set('display_errors', '0');
 
@@ -380,7 +383,7 @@ if ($fer_wache !== '') {
 /* Wer einen Reiter hinzufuegt, muss DREI Stellen mitziehen: die Reiterleiste,
    den Bereich (sm-pane mit gleicher id) und diese Positivliste. Fehlt der
    Name hier, springt die Seite nach jedem Absenden zurueck auf Einstellungen. */
-$fe_muster = '/^tab-(settings|mqtt|loxone|bridge|vacation|holiday|test|log)$/';
+$fe_muster = '/^tab-(settings|schaubild|mqtt|loxone|bridge|vacation|holiday|test|log)\z/';
 $fe_tab = preg_match($fe_muster, (string) (isset($_POST['activetab']) ? $_POST['activetab'] : ''))
     ? (string) $_POST['activetab'] : 'tab-settings';
 
@@ -441,6 +444,15 @@ if (isset($_GET['form']) && preg_match($fe_muster, 'tab-' . preg_replace('/[^a-z
 /** Klasse fuer den gerade sichtbaren Reiter bzw. Bereich. */
 
 function fe_aktiv($id) { global $fe_tab; return $fe_tab === $id ? ' sm-active' : ''; }
+
+$fe_sb = require __DIR__ . '/schaubild_linie.php';
+function fe_schaubild_felder() { return fer_fmt() . '<input data-role="none" type="hidden" name="activetab" value="tab-schaubild">'; }
+if ($_SERVER['REQUEST_METHOD'] === 'GET') { schaubild_abruf($fe_sb, fe_schaubild_felder()); }
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'schaubild') {
+    list($fe_sb_ok, $fe_note) = schaubild_absenden($fe_sb, $_POST);
+    $fe_note_art = $fe_sb_ok ? 'ok' : 'err';
+    $fe_tab = 'tab-schaubild';
+}
 
 // ---------- Neues Aktionstoken erzeugen (ab 1.1.7) ----------
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['token_neu'])) {
@@ -832,6 +844,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save']) && !isset($_P
     // 1.2.50: der Block 'Meldungen an SignalBot' (eine Beanstandung haelt das Speichern an, wie die Ansage)
     $fe_new['meldung'] = meld_formular_lesen($_POST, isset($fe_vorher['meldung']) ? $fe_vorher['meldung'] : null, fer_meld_anlaesse(), $fe_tmangel, $fe_tbean, fer_meld_k(), fer_meld_haken_vorgabe());
     // 1.2.34: ein eingetipptes oder geloeschtes Sprechtoken ist nicht mehr vom Nachbarn; bis 1.2.33 verlor das Speichern den Vermerk ganz.
+    $fe_new['schaubild'] = isset($fe_vorher['schaubild']) ? $fe_vorher['schaubild'] : schaubild_vorgaben();
     $fe_new['ansage_token_herkunft'] = ansage_token_herkunft_formular($_POST, isset($fe_vorher['ansage_token_herkunft']) ? $fe_vorher['ansage_token_herkunft'] : array());
     foreach ($fe_tmangel as $fe_tm) { $fe_fehler[] = $fe_tm['text']; }
     foreach ($fe_tbean as $fe_tb) { $fe_x2bean[] = fer_ziele_x2_name($fe_tb); }     // 1.2.29: name[N] der Tabelle -> name.N
@@ -1225,7 +1238,14 @@ if ($fe_frame) { LBWeb::lbheader(plugin_kopftitel('Ferien und Feiertage', __DIR_
 /* --- Einheitliches Kachel-Raster im Reiter Test (Hausstandard) --- */
 .sm-h3 { color: #4f7d17; font-size: 1.0em; font-weight: 700; margin: 16px 0 2px; text-shadow: none !important; }
 .sm-knopfreihe { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 4px; align-items: stretch; }
-.sm-knopfreihe form { margin: 0; display: flex; }
+.sm-knopfreihe form { margin: 0; display: flex; flex-wrap: wrap; gap: 10px; max-width: 100%; }
+.sm-knopfreihe form > label, .sm-knopfreihe form > input { align-self: center; }
+@media (max-width: 640px) {
+    .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn { min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; flex-shrink: 1; }
+    .sm-wrap select[data-role], .sm-wrap textarea[data-role], .sm-wrap input[data-role] { max-width: 100%; box-sizing: border-box; }
+    .sm-wrap label { white-space: normal; }
+    .sm-wrap code, .sm-wrap .sm-mono { overflow-wrap: anywhere; }
+}
 .sm-knopfreihe .sm-btn { flex: 0 0 auto; min-width: 250px; text-align: center;
     display: inline-flex; align-items: center; justify-content: center; line-height: 1.25; }
 .sm-legende { display: flex; flex-wrap: wrap; gap: 14px; margin: 10px 0 2px; font-size: 0.86em; color: #555; }
@@ -1386,6 +1406,7 @@ $fe_k_alter = isset($fe_st['alter_tage']) ? (int) $fe_st['alter_tage'] : -1; ?>
    nicht jeder Reiterwechsel die Seite neu laedt. */ ?>
 <div class="sm-tabs">
     <a class="sm-tab<?= fe_aktiv('tab-settings') ?>" data-pane="tab-settings" href="index.php?form=settings"><?php echo fer_t('REITER.EINSTELLUNGEN'); ?></a>
+    <a class="sm-tab<?= fe_aktiv('tab-schaubild') ?>" data-pane="tab-schaubild" href="index.php?form=schaubild"><?php echo fer_t('SCHAUBILD.REITER'); ?></a>
     <a class="sm-tab<?= fe_aktiv('tab-mqtt') ?>" data-pane="tab-mqtt" href="index.php?form=mqtt"><?php echo fer_t('REITER.MQTT'); ?></a>
     <a class="sm-tab<?= fe_aktiv('tab-loxone') ?>" data-pane="tab-loxone" href="index.php?form=loxone"><?php echo fer_t('REITER.LOXONE'); ?></a>
     <a class="sm-tab<?= fe_aktiv('tab-bridge') ?>" data-pane="tab-bridge" href="index.php?form=bridge"><?php echo fer_t('REITER.BRUECKENTAGE'); ?></a>
@@ -1704,6 +1725,13 @@ echo ansage_regeln_html(fer_ansage_regeln(), array(), array(), array(
     <?php /* Gruppe 19 (1.2.28, N4): fragt die Quelle und ERSETZT termine.json - Reihe "Loest etwas aus" (orange). */ ?>
     <button data-role="none" class="sm-btn sm-b-aktion" type="submit" style="margin-top:0;"><?php echo fer_t('TEXT.JETZT_ABRUFEN'); ?></button>
 </form>
+</div>
+
+<!-- ================= Reiter: Schaubild ================= -->
+<div class="sm-pane<?= fe_aktiv('tab-schaubild') ?>" id="tab-schaubild">
+<h2><?php echo fer_t('SCHAUBILD.REITER'); ?></h2>
+<?= schaubild_reiter_html($fe_sb, fe_schaubild_felder()) ?>
+<p class="sm-small"><?php echo fer_t('BILD.LISTEN'); ?> <a href="index.php?form=vacation"><?php echo fer_t('REITER.FERIEN'); ?></a> &middot; <a href="index.php?form=holiday"><?php echo fer_t('REITER.FEIERTAGE'); ?></a> &middot; <a href="index.php?form=bridge"><?php echo fer_t('REITER.BRUECKENTAGE'); ?></a> &middot; <a href="index.php?form=settings"><?php echo fer_t('BILD.EINTRAGEN'); ?></a></p>
 </div>
 
 <!-- ================= Einbindung in Loxone ================= -->
@@ -2118,6 +2146,8 @@ if ($fe_tab === 'tab-test' && function_exists('fer_selbsttest')) {
     $fe_basis = 'http://' . (isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : 'localhost')
               . '/plugins/' . $fe_plugin;
     $fe_pruef = fer_selbsttest($fe_basis, $fe_vor_heilung);
+    list($fe_sb_ok, $fe_sb_satz) = schaubild_pruefzeile($fe_sb);
+    $fe_pruef[] = array('frage' => fer_t('SCHAUBILD.PRUEFUNG'), 'ok' => $fe_sb_ok, 'hinweis' => $fe_sb_satz);
     $fe_bil = fer_selbsttest_bilanz($fe_pruef);
 ?>
 <div class="sm-alert <?= $fe_bil['schlecht'] ? 'sm-warn' : 'sm-ok' ?>">
@@ -2506,5 +2536,6 @@ function feBruecke() {
     feBruecke();
 })();
 </script>
+<script src="beschriftung.js?v=<?= (int) @filemtime(__DIR__ . '/beschriftung.js') ?>" defer></script>
 <?php
 if ($fe_frame) { LBWeb::lbfooter(); }

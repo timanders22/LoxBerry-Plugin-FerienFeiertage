@@ -64,6 +64,7 @@ require_once __DIR__ . '/meldung.php';     // Statusmeldungen an SignalBot (seit
  * dieser Datei und schuetzt sich selbst gegen doppeltes Laden (laedt ein anderes Plugin diese Bibliothek und hat
  * es schon eine Abschrift geladen, gilt jene). */
 require_once __DIR__ . '/sicherung.php';
+require_once __DIR__ . '/schaubild.php';
 require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter haus/ (seit 1.2.50, Regeln/07)
 
 /** Die Ausgabearten, die dieses Plugin anbietet: wie bis 1.2.22, dazu "aus" und seit 1.2.28 Sonos4Lox und SonoX
@@ -246,6 +247,7 @@ function fer_vorgaben()
     'notify' => array(),
     'tts' => array(),
     'meldung' => meld_vorgaben(fer_meld_anlaesse(), fer_meld_haken_vorgabe()),     // 1.2.50: Meldungen an SignalBot, ab Werk aus
+    'schaubild' => schaubild_vorgaben(),
     'aktionstoken' => '',        // schuetzt ?say= und ?ptest= (unangemeldeter Endpunkt)
 
     /* --- ab 1.2.0 ---------------------------------------------------
@@ -2376,7 +2378,8 @@ function fer_ansage_senden($jetzt = null)
 function fer_tts($c = null)
 {
     if ($c === null) { $c = fer_config(); }
-    return $c['tts'];
+    list($t) = ansage_unbekannte_verwerfen(is_array($c['tts']) ? $c['tts'] : array());
+    return ansage_block_oder_aus($t + array('mode' => 'musicserver'), fer_ansage_modi());
 }
 
 function fer_say($text) {
@@ -2419,6 +2422,9 @@ function fer_say_zusatz(array $r) {
  */
 function fer_pruefe_ansage($cfg) {
     $tts = (isset($cfg['tts']) && is_array($cfg['tts'])) ? $cfg['tts'] : array();
+    $lage = ansage_block_pruefen($tts, fer_ansage_modi());
+    if ($lage['block'] === null) { return array(fer_t('TTS.F_ANSAGE'), false, ansage_block_zeile($lage, fer_ansage_k())); }
+    $tts = $lage['block'];
     $mode = (isset($tts['mode']) && is_string($tts['mode'])) ? $tts['mode'] : '';
     $an = !empty($cfg['notify']['audio']);
     if (!$an && !ansage_ist_ng($mode)) { return null; }
@@ -4285,6 +4291,7 @@ function fer_sicherung_beschreibung()
             }),
         'notify' => sicherung_block(array('audio', 'push', 'time', 'freetag', 'ferienstart', 'bridge_month')),
         'meldung' => meld_sicherung_knoten(fer_meld_anlaesse(), fer_meld_k()),     // 1.2.50
+        'schaubild' => schaubild_sicherung_knoten(array('t' => 'fer_t')),
         'own' => sicherung_liste(array('name', 'von', 'bis', 'typ')),
         'ansage_regeln' => sicherung_block(array_keys(ansage_regeln_vorgaben())) + array(
             'fehlt' => 'behalten',
@@ -4499,6 +4506,10 @@ function fer_wert_pruefen($k, $w)
     if ($k === 'meldung') {     // 1.2.50: Block der Meldungen an SignalBot (gemeinsames Modul meldung.php)
         $f = meld_block_pruefen($w, fer_meld_anlaesse());
         return !$f ? array(true, $w, '') : array(false, null, meld_beanstandung_text($f[0], fer_meld_k()));
+    }
+    if ($k === 'schaubild') {
+        $f = schaubild_block_pruefen($w);
+        return !$f ? array(true, $w, '') : array(false, null, implode(' ', array_map(function ($x) { return schaubild_t($x, array('t' => 'fer_t')); }, $f)));
     }
     $typ = function ($w) {
         if (is_array($w)) { return fer_t('MELD.TYP_LISTE'); }
