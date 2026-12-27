@@ -10,6 +10,14 @@ Bundesländern/Kantonen.
 
 Kompatibel mit LoxBerry 3.x und **LoxBerry 4** (reines PHP, PHP 7.4 und 8.x).
 
+## Neu in 1.2.54
+
+- **Neu – Zustand im Healthcheck des LoxBerry:** Das Plugin meldet dem LoxBerry selbst, ob es arbeitet. Geprüft wird: minütlicher Lauf, Alter des letzten Abrufs, Ferien- und Feiertagsdaten für heute und morgen, eingetragener Kalender, Sprachausgabe, MQTT-Gateway und Befehlsbrücke. Zu sehen ist das in LoxBerry unter *Healthcheck*.
+- Fehlt in der `general.json` die Angabe, ob das MQTT-Gateway von selbst startet (LoxBerry 3.0), gilt es jetzt wie bei LoxBerry selbst als eingeschaltet. Bisher meldete das Plugin dort zu Unrecht, das Gateway sei aus.
+- Fehlen die Einstellungen, holt sie nur noch die Seite des Plugins oder der minütliche Lauf aus der Zweitschrift zurück. Der Aufruf ohne Anmeldung liest die Zweitschrift, schreibt aber nichts mehr.
+- Wird eine abgebrochene Aktualisierung wiederholt, etwa nach einem Stromausfall, kommen Einstellungen und Daten auf den Stand davor zurück.
+- Springt die Uhr des LoxBerry während einer Aktualisierung zurück, ruht der Hintergrundlauf trotzdem bis zu ihrem Ende. Bisher konnte er mitten in der Aktualisierung anlaufen.
+
 ## Neu in 1.2.53
 
 - **Neuer Reiter „Schaubild“:** Er zeigt Ferien, Feiertage, eigenen Urlaub und Brückentage der nächsten zwölf Monate als Zeitleiste, dazu heute, morgen und die nächsten freien Zeiten und was die Brückentage bringen. Brückentage-Modus und Lücke lassen sich dort umstellen. Test-Pushnachricht und Ansage lassen sich dort auslösen; das ist ab Werk gesperrt. Der Probelauf zeigt, was gesendet würde, und darunter stehen die letzten 20 Befehle.

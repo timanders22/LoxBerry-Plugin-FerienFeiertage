@@ -10,6 +10,11 @@
 # BERICHTIGT IN 1.2.16 (I10): der Zweig "Sicherung am alten Ort ($ARGV1)"
 # fuer Anlagen vor 1.0.2 ist entfallen. $1 ist eine zehnstellige
 # Zufallskennung, kein Pfad; der Zweig konnte nie greifen.
+# [upgrade_daten] Argumente des Installers festhalten und den Baustein laden; am Ende raeumt er den Stand
+# [upgrade_daten] fuer den Abbruchfall ab.
+UPGD_ORDNER="$3"; UPGD_WURZEL="$5"
+[ -f "$(dirname "$0")/upgrade_daten.sh" ] && . "$(dirname "$0")/upgrade_daten.sh"
+
 ARGV3=$3; ARGV5=$5
 PFOLDER="${ARGV3:-ferien}"; BASE="${ARGV5:-$LBHOMEDIR}"
 umask 077
@@ -94,4 +99,6 @@ if [ -f "$ALT" ]; then
 fi
 
 echo "<OK> Update abgeschlossen."
+# [upgrade_daten] Alles ist zurueckgespielt: den Stand fuer den Abbruchfall abraeumen.
+if command -v upgrade_daten_fertig >/dev/null 2>&1; then upgrade_daten_fertig "$UPGD_ORDNER" "$UPGD_WURZEL"; fi
 exit 0

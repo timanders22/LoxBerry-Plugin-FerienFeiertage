@@ -149,7 +149,7 @@ function fer_schaubild_innen()
     $regler[] = array('id' => 'testpush', 'name' => fer_t('BILD.R_TESTPUSH'), 'befehl' => 'testpush', 'rueckmeldung' => false, 'hilfe' => fer_t('BILD.H_TESTPUSH')) + ($http !== '' ? array('http' => sprintf($http, 'ptest')) : array());
     $regler[] = array('id' => 'ansage', 'name' => fer_t('BILD.R_ANSAGE'), 'befehl' => 'ansage', 'rueckmeldung' => false, 'hilfe' => fer_t('BILD.H_ANSAGE'),
         'sperre' => in_array($modus, array('aus', 'audioserver'), true) ? ansage_kennung_text(strtoupper($modus), fer_ansage_k()) : '') + ($http !== '' ? array('http' => sprintf($http, 'say')) : array());
-    return array('stand' => $stand === false ? null : $stand, 'alt_ab' => 3 * FER_ABRUF_TAKT, 'hinweis' => $hinweis, 'regler' => $regler, 'teile' => array(
+    return array('stand' => $stand === false ? null : $stand, 'alt_ab' => FER_ABRUF_GRENZE, 'hinweis' => $hinweis, 'regler' => $regler, 'teile' => array(
         array('art' => 'zeitleiste', 'id' => 'jahr', 'titel' => fer_t('BILD.T_JAHR'), 'text' => fer_t('BILD.X_JAHR'), 'von' => strtotime($von), 'bis' => strtotime($ende), 'jetzt' => time(), 'spuren' => $spuren, 'leer' => fer_t('BILD.LEER')),
         array('art' => 'karten', 'id' => 'naechste', 'titel' => fer_t('BILD.T_NAECHSTE'), 'karten' => $karten, 'leer' => fer_t('BILD.LEER')),
         array('art' => 'balken', 'id' => 'bruecken', 'titel' => fer_t('BILD.T_BRUECKEN'), 'text' => fer_t('BILD.X_BRUECKEN'), 'einheit' => fer_t('BILD.E_TAGE'), 'balken' => $balken, 'legende' => array(0 => fer_t('BILD.OHNEHIN'), 1 => fer_t('BILD.EINSATZ')), 'leer' => fer_t($mit ? 'BILD.LEER_BRUECKEN' : 'BILD.BRUECKEN_AUS'))));

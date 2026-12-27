@@ -55,6 +55,7 @@
 
 require_once __DIR__ . '/eingaben.php';
 eingaben_pruefen();
+define('FER_ENDPUNKT', true);   // liest die Einstellungen, holt sie aber nie aus der Zweitschrift zurueck
 require_once __DIR__ . '/ferien_lib.php';
 
 /* C16 (1.2.16): die Bibliothek stellt beim Einbinden keine Zeitzone mehr ein.

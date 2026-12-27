@@ -66,6 +66,7 @@ require_once __DIR__ . '/meldung.php';     // Statusmeldungen an SignalBot (seit
 require_once __DIR__ . '/sicherung.php';
 require_once __DIR__ . '/schaubild.php';
 require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter haus/ (seit 1.2.50, Regeln/07)
+require_once __DIR__ . '/gesund.php';
 
 /** Die Ausgabearten, die dieses Plugin anbietet: wie bis 1.2.22, dazu "aus" und seit 1.2.28 Sonos4Lox und SonoX
  *  (Pflegewelle 22, Modul 1.1.4; ungemessen, kein Sonos im Haus - das Modul prueft Installation und Zone). Keine
@@ -390,7 +391,10 @@ function fer_config_hat_inhalt($c)
  */
 function fer_selbstheilung()
 {
+    if (fer_nur_lesen() || defined('FER_ENDPUNKT')) { return false; }
     $p = fer_paths();
+    clearstatcache();
+    if (is_file($p['datadir'] . '.upgrade_laeuft') && time() - (int) @filemtime($p['datadir'] . '.upgrade_laeuft') < 3600) { return false; }
     if (fer_config_hat_inhalt(fer_inhalt_oder_null($p['config']))) {
         return false;
     }
@@ -494,10 +498,11 @@ function fer_zweitschrift_ziehen($quelle, $ziel, array $neu, array $felder, $rec
 function fer_config() {
     $p = fer_paths();
     fer_selbstheilung();
-    $cfg = is_file($p['config']) ? (json_decode((string) file_get_contents($p['config']), true) ?: array()) : array();
-    if (!is_array($cfg)) {
-        $cfg = array();
+    $cfg = fer_inhalt_oder_null($p['config']);
+    if (!fer_config_hat_inhalt($cfg) && fer_config_hat_inhalt(fer_inhalt_oder_null($p['backup']))) {
+        $cfg = fer_inhalt_oder_null($p['backup']);
     }
+    if (!is_array($cfg)) { $cfg = array(); }
     /* Gruppe 19 (1.2.28, Entscheidung 2, E-E16): eine Konfiguration MIT Inhalt ohne endpunkt_ein stammt aus einer
      * frueheren Fassung - der HTTP-Weg bleibt dort an (Uebergang; postupgrade.sh schreibt den Wert zusaetzlich fest).
      * Keine Datei oder der postinstall-Rohling "{}" -> Vorgabe 0. EINE Stelle fuer Oberflaeche, Cron, ferien.php und
@@ -696,6 +701,14 @@ function fer_sperre($name = 'cron') {
     return $fh;
 }
 
+/** Healthcheck: nichts heilen, anlegen oder protokollieren. */
+function fer_nur_lesen($an = null)
+{
+    static $ro = false;
+    if ($an !== null) { $ro = (bool) $an; }
+    return $ro;
+}
+
 /**
  * Der Zwischenordner (I9, Durchgang 30.09.2026).
  *
@@ -710,6 +723,12 @@ function fer_sperre($name = 'cron') {
 function fer_tmpdir() {
     $p = fer_paths();
     $t = $p['tmp'];
+    if (fer_nur_lesen()) {
+        /* Der Ordner, in dem der Minutenlauf zuletzt gezaehlt hat. */
+        $f = array_merge(array($t . '/zaehler.txt'), glob($t . '-*/zaehler.txt') ?: array());
+        usort($f, function ($a, $b) { return (int) @filemtime($b) - (int) @filemtime($a); });
+        return dirname($f[0]);
+    }
     if (!is_dir($t)) { @mkdir($t, 0775, true); }
     if (fer_tmp_taugt($t)) { return $t; }
     $uid = function_exists('posix_geteuid') ? (string) posix_geteuid() : 'eigen';
@@ -745,13 +764,14 @@ function fer_tmp_ausweich_melden($t, $aus) {
 }
 function fer_datadir() {
     $p = fer_paths();
-    if (!is_dir($p['datadir'])) { @mkdir($p['datadir'], 0775, true); }
+    if (!is_dir($p['datadir']) && !fer_nur_lesen()) { @mkdir($p['datadir'], 0775, true); }
     return $p['datadir'];
 }
 
 /* ---------------- Protokoll ---------------- */
 
 function fer_log($msg) {
+    if (fer_nur_lesen()) { return; }
     $p = fer_paths();
     $f = $p['log'];
     if (!is_dir(dirname($f))) { @mkdir(dirname($f), 0775, true); }
@@ -816,6 +836,7 @@ function fer_datafile() {
 /** Der Abrufabstand: eine Woche. Entscheidung 4 (angepasst an Kalenderdaten)
  *  rechnet WARN ab dem Dreifachen davon. */
 define('FER_ABRUF_TAKT', 7 * 86400);
+define('FER_ABRUF_GRENZE', 3 * FER_ABRUF_TAKT);     // WARN, Schaubild und Healthcheck
 
 /** Die Termindatei roh lesen - array oder null. */
 function fer_termine_roh() {
@@ -1974,7 +1995,7 @@ function fer_state_innen($force = false) {
     if ($st['ok'] && $st['reicht_bis'] !== '' && $st['reicht_bis'] < date('Y-m-d', strtotime('+60 days'))) {
         $st['warnung'] = 1;
     }
-    if ($st['quelle_da'] && ($st['alter_tage'] < 0 || $st['alter_tage'] * 86400 > 3 * FER_ABRUF_TAKT)) {
+    if ($st['quelle_da'] && ($st['alter_tage'] < 0 || $st['alter_tage'] * 86400 > FER_ABRUF_GRENZE)) {
         $st['warnung'] = 1;
     }
     fer_json_schreiben($cache, $st);
@@ -3370,7 +3391,7 @@ function fer_selbsttest($basis = '', $vorher = null) {
     if (!empty($cfg['haus_kalender_ein']) && !empty($cfg['mqtt_enabled'])) {
         $fer_hs = fer_haus_sitzung(array());
         $add(fer_t('PRUEF.F_HAUS_BROKER'), $fer_hs['lage'] === 'ok',
-            $fer_hs['lage'] === 'ok' ? fer_t('PRUEF.JA') : sprintf(fer_t('PRUEF.H_HAUS_BROKER_NEIN'), $fer_hs['lage']));
+            $fer_hs['lage'] === 'ok' ? fer_t('PRUEF.JA') : sprintf(fer_t('PRUEF.H_HAUS_BROKER_NEIN'), fer_t('PRUEF.G_' . strtoupper((string) $fer_hs['lage']))));
     }
 
     /* --- 6. Ansage ------------------------------------------------------ */
@@ -3623,7 +3644,7 @@ function fer_mqtt_gateway_autostart() {
     if (!is_file($gj)) { return null; }
     $d = json_decode((string) @file_get_contents($gj), true);
     if (!is_array($d) || !isset($d['Mqtt'])) { return null; }
-    return !empty($d['Mqtt']['Gatewayautostart']);
+    return gesund_autostart(isset($d['Mqtt']['Gatewayautostart']) ? $d['Mqtt']['Gatewayautostart'] : null);
 }
 
 /**
@@ -3777,36 +3798,10 @@ function fer_mqtt_hakenliste($cfg = null) {
     return $aus;
 }
 
-/**
- * Nachtwelle N5 (1.2.29): die angehakten Datenpunkte aus config/system/subscriptions.json des MQTT-Gateways V2
- * (Subscriptions[].Id je Thema, Noncached; Form wie Govee gv_mqtt_v2_haken_lage(), MGiSmart mg_v2_abos()). Rein.
- * Rueckgabe array(Thema => Noncached bool), null = keine JSON-Daten; ohne Liste in der Datei: leer (nichts angehakt).
- */
+/** Die angehakten Themen des MQTT-Gateways V2 (gesund.php): Thema => Noncached, null = nicht lesbar. */
 function fer_mqtt_v2_abos($daten)
 {
-    if (!is_array($daten)) { return null; }
-    $liste = array();
-    foreach (array('Subscriptions', 'subscriptions') as $s) {
-        if (isset($daten[$s]) && is_array($daten[$s])) { $liste = $daten[$s]; break; }
-    }
-    $abo = array();
-    foreach ($liste as $e) {
-        if (!is_array($e)) { continue; }
-        $id = '';
-        foreach (array('Id', 'id', 'Topic', 'topic') as $k) {
-            if (isset($e[$k]) && is_string($e[$k])) { $id = trim($e[$k]); break; }
-        }
-        if ($id === '') { continue; }
-        $nc = false;
-        foreach (array('Noncached', 'noncached') as $k) {
-            if (isset($e[$k]) && is_scalar($e[$k])) {
-                $nc = ($e[$k] === true || in_array(strtolower(trim((string) $e[$k])), array('1', 'true', 'yes', 'on'), true));
-                break;
-            }
-        }
-        $abo[$id] = !empty($abo[$id]) || $nc;
-    }
-    return $abo;
+    return gesund_abos($daten);
 }
 
 /** Nachtwelle N5 (1.2.29): eine Themenliste fuer die Pruefzeile kuerzen - hoechstens $n Eintraege, dann "... (+k)";
@@ -3817,40 +3812,12 @@ function fer_mqtt_v2_kurz(array $l, $n = 8)
     return implode(', ', array_slice($l, 0, $n)) . (count($l) > $n ? ' … (+' . (count($l) - $n) . ')' : '');
 }
 
-/**
- * Nachtwelle N5 (1.2.29): Soll gegen Ist (Rein). Soll ist die Hakenliste fer_mqtt_hakenliste() - dieselbe Liste, die der Reiter "Einbindung in Loxone", Schritt 2 zeigt,
- * mit den Textthemen, die dort stehen (sie haben einen Texteingang; ohne Haken kaemen sie unter V2 nie an). Fehlt ein
- * Thema in den Abos, steht es in fehlt[]; braucht es "Noncached" und hat es nicht, steht es in ohne_nc[].
- * Traegt ein Datenpunkt ohne Noncached-Bedarf "Noncached", steht er in nc_zuviel[] und ist ein Fehler
- * (Hausform wie MGiSmart 1.1.28 mg_v2_haken_abgleich(), Vereinheitlichung 29.10.2026). Je Eintrag $soll:
- * array(thema voll, noncached bool).
- * Rueckgabe array(ok bool, fehlt[], ohne_nc[], angehakt, soll, davon Noncached, nc_zuviel[]).
- */
-function fer_mqtt_v2_abgleich(array $soll, array $abo)
-{
-    $fehlt = array();
-    $ohne = array();
-    $zuviel = array();
-    $da = 0;
-    $n = 0;
-    $nc = 0;
-    foreach ($soll as $e) {
-        $n++;
-        if ($e[1]) { $nc++; }
-        if (!array_key_exists($e[0], $abo)) { $fehlt[] = $e[0]; continue; }
-        $da++;
-        if ($e[1] && !$abo[$e[0]]) { $ohne[] = $e[0]; }
-        elseif (!$e[1] && $abo[$e[0]]) { $zuviel[] = $e[0]; }
-    }
-    return array(!$fehlt && !$ohne && !$zuviel, $fehlt, $ohne, $da, $n, $nc, $zuviel);
-}
-
-/** Nachtwelle N5 (1.2.29): die Hakenliste (fer_mqtt_hakenliste(), EINE Quelle mit dem Reiter Einbindung) als Soll-
- *  Liste des V2-Abgleichs: array(thema voll, noncached). */
+/** Die Hakenliste (fer_mqtt_hakenliste(), EINE Quelle mit dem Reiter Einbindung) als Soll-Liste fuer
+ *  gesund_haken_abgleich(). */
 function fer_mqtt_v2_soll($cfg = null) {
     $aus = array();
     foreach (fer_mqtt_hakenliste($cfg) as $h) {
-        $aus[] = array($h[0], isset($h[4]) && $h[4] === 'N');
+        $aus[] = array('thema' => $h[0], 'name' => $h[0], 'noncached' => $h[4] === 'N');
     }
     return $aus;
 }
@@ -3872,9 +3839,10 @@ function fer_mqtt_v2_haken_lage($cfg = null) {
     if ($abo === null) {
         return array(null, sprintf(fer_t('PRUEF.H_V2_UNKLAR_DATEI'), 'config/system/subscriptions.json'));
     }
-    list($ok, $fehlt, $ohne, $da, $soll, $nc, $zuviel) = fer_mqtt_v2_abgleich(fer_mqtt_v2_soll($cfg), $abo);
-    if ($soll === 0) { return array(null, fer_t('PRUEF.H_V2_LEER')); }   // leere Hakenliste: kein Urteil
-    if ($ok) { return array(true, sprintf(fer_t('PRUEF.H_V2_OK'), $soll, $nc)); }
+    $liste = fer_mqtt_v2_soll($cfg);
+    if (!$liste) { return array(null, fer_t('PRUEF.H_V2_LEER')); }   // leere Hakenliste: kein Urteil
+    list($ok, $fehlt, $ohne, $zuviel, $da, $soll) = gesund_haken_abgleich($liste, $abo);
+    if ($ok === 1) { return array(true, sprintf(fer_t('PRUEF.H_V2_OK'), $soll, count(array_filter(array_column($liste, 'noncached'))))); }
     return array(false, sprintf(fer_t('PRUEF.H_V2_FEHLT'), $da, $soll, fer_mqtt_v2_kurz($fehlt), fer_mqtt_v2_kurz($ohne))
         . ($zuviel ? ' ' . sprintf(fer_t('PRUEF.H_V2_NC_ZUVIEL'), fer_mqtt_v2_kurz($zuviel)) : ''));
 }
@@ -5997,5 +5965,57 @@ function fer_meld_form_html($cfg = null)
     $o[] = '<div class="sm-knopfreihe"><button data-role="none" class="sm-btn sm-b-aktion" type="submit" name="meld_test" value="1">'
          . $e(meld_t('K_TEST', $k)) . '</button></div>';
     return implode("\n", $o) . "\n";
+}
+
+/* ---------- Healthcheck (gesund.php) ---------- */
+
+/** Der Kalender (ICS): Befund oder null. Frist: das Dreifache von FER_ICS_TAKT. */
+function fer_gesund_kalender(array $cfg)
+{
+    $q = fer_ics_quelle($cfg);
+    if ($q === '') { return null; }
+    $k = fer_ics_lesen_datei();
+    $ok = isset($k['quelle'], $k['ok_ts']) && $k['quelle'] === $q ? (int) $k['ok_ts'] : 0;
+    $stufe = gesund_hochfahren('') === null ? 4 : 6;
+    if ($ok <= 0) { return array($stufe, fer_t('GESUND.KALENDER_NIE')); }
+    return time() - $ok > 3 * FER_ICS_TAKT ? array($stufe, sprintf(fer_t('GESUND.KALENDER'), gesund_dauer(time() - $ok))) : null;
+}
+
+/** Die Fakten fuer den Healthcheck. Ein alter Abruf ist nur eine Warnung, solange die Daten heute und morgen tragen. */
+function fer_gesund_lage()
+{
+    $p = fer_paths();
+    $roh = is_file($p['config']) ? trim((string) @file_get_contents($p['config'])) : '';
+    $c = json_decode($roh, true);
+    $aus = array('bereit' => fer_config_hat_inhalt($c),
+                 'befunde' => array(fer_config_hat_inhalt($c) ? null : gesund_b_einrichten()));
+    if (!$aus['bereit']) { return $aus; }
+    $cfg = fer_config();
+    $d = fer_termine_roh();
+    $t = fer_region_passt($d, fer_region($cfg)) ? strtotime(fer_stand_ok($d)) : false;
+    $alter = $t ? max(0, time() - $t) : -1;
+    $bis = $t && isset($d['bis']) ? (string) $d['bis'] : '';
+    $jung = gesund_hochfahren('') !== null;
+    $abruf = gesund_b_alter('ABRUF', $alter, FER_ABRUF_GRENZE);
+    if ($abruf !== null && $abruf[0] === 3) { $abruf[0] = 4; }
+    // Ein einzelner Fehlversuch ist kein Befund: Der naechste Lauf kommt in einer Minute.
+    $haus = gesund_json(fer_haus_merker_datei());
+    $haus = !isset($haus['zeit']) || time() - (int) $haus['zeit'] > 900;
+    $aus['befunde'] = array_merge($aus['befunde'], array(
+        gesund_b_alter('LAUF', gesund_dateialter(fer_tmpdir() . '/zaehler.txt'), 900),
+        $abruf,
+        $t && !fer_termine_abdeckung($d) ? array($jung ? 6 : ($bis < date('Y-m-d', strtotime('+1 day')) ? 3 : 4), fer_t('GESUND.KEINE_TERMINE')) : null,
+        fer_gesund_kalender($cfg),
+        gesund_b_rechte($p['config']),
+        $haus && fer_haus_testzeile($cfg)[0] === 0 ? array($jung ? 6 : 4, fer_t('GESUND.HAUS')) : null,
+    ));
+    $hb = fer_pruef_praefix_haus($cfg);
+    if ($hb[0] === 0) { $aus['befunde'][] = array(4, fer_t('HAUSBEREICH.F_TEST') . ' ' . $hb[1]); }
+    $an = empty($cfg['notify']['audio']) ? array(-1, '') : ansage_pruefzeile(fer_ansage_pruefblock($cfg), false, fer_ansage_k());
+    if ($an[0] === 0) { $aus['befunde'][] = array(4, fer_t('TTS.F_ANSAGE') . ' ' . $an[1]); }
+    $aus['gut'] = gesund_gut('ABRUF', $alter, sprintf(fer_t('GESUND.REICHT'), date('d.m.Y', (int) strtotime($bis))));
+    $aus['mqtt'] = empty($cfg['mqtt_enabled']) ? '' : 'udp';
+    $aus['haken'] = empty($cfg['mqtt_enabled']) ? null : fer_mqtt_v2_soll($cfg);
+    return $aus;
 }
 }
