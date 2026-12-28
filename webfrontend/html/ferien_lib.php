@@ -2252,19 +2252,12 @@ function fer_ansage_warte($fn)
 {
     $d = fer_paths()['datadir'];
     if (!is_dir($d)) { @mkdir($d, 0775, true); }
-    $f = $d . '/ansage_warte.json';
-    $h = @fopen($f, 'c+');
-    if ($h === false) { return null; }
-    if (!flock($h, LOCK_EX)) { fclose($h); return null; }
+    $h = meld_auf($d . '/ansage_warte.json');
+    if ($h === null) { return null; }
     $alt = json_decode((string) stream_get_contents($h), true);
     list($neu, $erg) = call_user_func($fn, is_array($alt) ? $alt : array());
-    rewind($h);
-    ftruncate($h, 0);
-    fwrite($h, (string) json_encode($neu));
-    fflush($h);
-    flock($h, LOCK_UN);
+    meld_fuellen($h, $neu);
     fclose($h);
-    @chmod($f, 0600);
     return $erg;
 }
 
@@ -2360,11 +2353,11 @@ function fer_ansage_direkt($text, array $e = array(), $tts = null)
  * Der Sender: eigene Sperre, nimmt die Warteliste und spricht nach den Regeln. "aus" und "kein Ziel eingerichtet" hinterlassen keine Zeile;
  * ein gescheitertes Ziel genau eine je Aenderung (ab Werk EIN darf kein Protokoll vollaufen). Text und Token stehen nie im Protokoll.
  */
-function fer_ansage_senden($jetzt = null)
+function fer_ansage_senden($jetzt = null, $noch = 20)
 {
     $d = fer_paths()['datadir'];
     if (!is_dir($d)) { @mkdir($d, 0775, true); }
-    $fh = @fopen($d . '/ansage_senden.lock', 'c');
+    $fh = @fopen(meld_ort($d . '/ansage_senden.lock'), 'c');
     if ($fh === false || !flock($fh, LOCK_EX | LOCK_NB)) { return 'laeuft'; }
     $erg = 'nichts';
     $l = fer_ansage_warte(function ($alt) { return array(array(), $alt); });
@@ -2373,6 +2366,7 @@ function fer_ansage_senden($jetzt = null)
     foreach (is_array($l) ? $l : array() as $e) {
         if (is_array($e) && isset($e['zeit']) && $jetzt - (int) $e['zeit'] <= FER_ANSAGE_HOECHSTALTER) { $frisch[] = $e; }
     }
+    $frisch = meld_ueberholt($frisch);
     if ($frisch) {
         $conf = fer_config();
         fer_ansage_token_pflegen($conf);
@@ -2386,12 +2380,14 @@ function fer_ansage_senden($jetzt = null)
             $lage = $a['r']['stand'] === 1 ? 'gesprochen' : ansage_kurz($a['r']);
             if ($a['r']['stand'] === 1 || (string) @file_get_contents($merk) !== $lage) { fer_log('Ansage: ' . ansage_regel_kurz($a)); }
             @file_put_contents($merk, $lage);
-        } elseif ($a['regel'] !== 'AUS' && $a['regel'] !== 'KEIN_ZIEL') {
+        } elseif (!in_array($a['regel'], array('AUS', 'KEIN_ZIEL', 'KEIN_TEXT'), true)) {     // KEIN_TEXT: alles war nur fuer SignalBot
             fer_log('Ansage entfaellt: ' . ansage_regel_kurz($a));
         }
     }
     flock($fh, LOCK_UN);
     fclose($fh);
+    // was waehrend des Sendens dazukam, traf auf die Sperre
+    if ($noch > 0 && fer_ansage_warte(function ($alt) { return array($alt, count($alt)); })) { fer_ansage_senden($jetzt, $noch - 1); }
     return $erg;
 }
 
@@ -2610,9 +2606,26 @@ function fer_ann_erlaubt($st, $cfg = null) {
     return !empty($m['bruecke']) ? 1 : 0;
 }
 
+/**
+ * Darf dieser Anlass jetzt hinaus? Einmal je $marke (Tag oder Jahr), vermerkt im Datenordner: Neustart und Update
+ * wiederholen ihn nicht. $tmp: der Merker im Zwischenordner - er gilt weiter und springt ein, wenn der Datenordner nicht schreibbar ist.
+ */
+function fer_ansage_einmal($anlass, $marke, $tmp)
+{
+    $f = fer_paths()['datadir'] . '/ansage_einmal.json';
+    $m = is_file($f) ? json_decode((string) @file_get_contents($f), true) : null;
+    $m = is_array($m) ? $m : array();
+    if (isset($m[$anlass]) && (string) $m[$anlass] === (string) $marke) { return false; }
+    $neu = !is_file($tmp);
+    $m[$anlass] = (string) $marke;
+    if (!fer_datei_schreiben($f, (string) json_encode($m))) { @file_put_contents($tmp, '1'); }
+    return $neu;
+}
+
 /** Cron: Vorabend-Ansage (einmal taeglich) und Brueckentags-Uebersicht im Januar. */
 function fer_announce_check() {
     $cfg = fer_config();
+    if (!fer_config_hat_inhalt($cfg)) { return; }     // nicht eingerichtet, wie in fer_gesund_lage()
     $st = fer_state();
     if (fer_meld_will('tag', $cfg)) {     // 1.2.50: Ansage (notify.audio) oder Meldung an SignalBot
         // Verglichen wird ueber Zeitstempel, NICHT ueber date('H:i').
@@ -2622,31 +2635,28 @@ function fer_announce_check() {
         // fiel die Ansage des Tages ersatzlos aus. Aufgefallen ist das kaum,
         // weil es meistens klappte; genau das macht solche Fehler zaeh.
         //
-        // Die Merkdatei said_<Datum> sorgt weiterhin dafuer, dass es bei
-        // EINER Ansage je Tag bleibt, auch wenn der Cron sechzigmal
-        // vorbeikommt.
+        // fer_ansage_einmal() sorgt dafuer, dass es bei EINER Ansage je Tag
+        // bleibt, auch wenn der Cron sechzigmal vorbeikommt.
         $start = fer_ann_start();
         if (time() >= $start && time() < $start + FER_ANN_NACHLAUF) {
-            $flag = fer_tmpdir() . '/said_' . date('Ymd');
-            if (!is_file($flag)) {
-                @file_put_contents($flag, '1');
+            $neu = fer_ansage_einmal('tag', date('Ymd'), fer_tmpdir() . '/said_' . date('Ymd'));
+            if ($neu || fer_meld_nachholen('tag', 1, time()) === 'm') {
                 $txt = fer_announce_text($st);
                 $erlaubt = fer_ann_erlaubt($st, $cfg);
                 if ($txt !== '' && $erlaubt) {
-                    if (time() > $start + 90) {
+                    if ($neu && time() > $start + 90) {
                         fer_log('Ansage verspaetet (' . (int) ((time() - $start) / 60)
                             . ' min nach der Meldezeit) - der Minutencron war nicht puenktlich.');
                     }
-                    fer_ansage_legen(array(array('schluessel' => 'tag', 'text' => $txt)));     // 1.2.30: eigener Vorgang, Regeln aus dem Stamm
+                    fer_ansage_legen(array(array('schluessel' => 'tag', 'text' => $txt) + ($neu ? array() : array('weg' => 'm'))));     // 1.2.30: eigener Vorgang, Regeln aus dem Stamm
                 }
             }
         }
     }
     // Einmal im Januar: Brueckentage des Jahres ins Protokoll (und optional Ansage)
-    if (!empty($cfg['notify']['bridge_month']) && date('n') === '1' && $st['brueckentage']) {
-        $flag = fer_tmpdir() . '/bridge_' . date('Y');
-        if (!is_file($flag) && (int) date('G') >= 8) {
-            @file_put_contents($flag, '1');
+    if (!empty($cfg['notify']['bridge_month']) && date('n') === '1' && (int) date('G') >= 8 && $st['brueckentage']) {
+        $neu = fer_ansage_einmal('brueckentage', date('Y'), fer_tmpdir() . '/bridge_' . date('Y'));
+        if ($neu || fer_meld_nachholen('brueckentage', 1, time()) === 'm') {
             $liste = array();
             foreach ($st['brueckentage'] as $t) {
                 if (substr($t, 0, 4) === date('Y')) {
@@ -2654,9 +2664,9 @@ function fer_announce_check() {
                 }
             }
             if ($liste) {
-                fer_log('Brueckentage ' . date('Y') . ': ' . implode(', ', $liste));
+                if ($neu) { fer_log('Brueckentage ' . date('Y') . ': ' . implode(', ', $liste)); }
                 if (fer_meld_will('brueckentage', $cfg)) {     // 1.2.50: Ansage oder Meldung
-                    fer_ansage_legen(array(array('schluessel' => 'brueckentage', 'text' => 'Hallo! In diesem Jahr gibt es ' . count($liste) . ' Brueckentage: ' . implode(', ', $liste) . '.')));
+                    fer_ansage_legen(array(array('schluessel' => 'brueckentage', 'text' => 'Hallo! In diesem Jahr gibt es ' . count($liste) . ' Brueckentage: ' . implode(', ', $liste) . '.') + ($neu ? array() : array('weg' => 'm'))));
                 }
             }
         }
@@ -5856,7 +5866,7 @@ if (!function_exists('fer_meld_block')) {
  *
  * Auftrag des Hausherrn 23.11.2026, Entscheidungen 23./24.11.2026: dieselben Anlaesse wie die Ansage, eigener Haken je
  * Anlass, ab Werk aus; Sperre, Bremse und Versand im Modul. Die Erkennung laeuft auch ohne Ausgabeart, wenn eine Meldung
- * eingeschaltet ist (fer_meld_aktiv()), und legt einen Anlass hin, wenn Ansage ODER Meldung ihn will
+ * eingeschaltet ist, und legt einen Anlass hin, wenn Ansage ODER Meldung ihn will
  * (fer_meld_will()); der Sender trennt die Wege wieder (fer_meld_nur_ansage()).
  */
 
@@ -5893,12 +5903,6 @@ function fer_meld_bean($cfg = null)
     if ($cfg === null) { $cfg = fer_config(); }
     list(, $f) = meld_block(is_array($cfg) && array_key_exists('meldung', $cfg) ? $cfg['meldung'] : null, fer_meld_anlaesse(), fer_meld_haken_vorgabe());
     return $f;
-}
-
-/** Ist irgendein Anlass zur Meldung eingeschaltet? Dann laeuft die Erkennung auch ohne Ausgabeart. */
-function fer_meld_aktiv($cfg = null)
-{
-    return meld_irgendein_an(fer_meld_block($cfg));
 }
 
 /** Will die Ansage ODER die Meldung diesen Anlass? */
@@ -5938,6 +5942,15 @@ function fer_meld_senden(array $l, $cfg = null)
         fer_log(meld_regel_kurz($a));
     }
     return $a;
+}
+
+/** Fand die Meldung keinen Broker: 'm', wenn sie jetzt noch einmal zu legen ist (meld_nachholen()). */
+function fer_meld_nachholen($s, $stand, $jetzt)
+{
+    if (!function_exists('meld_nachholen')) { return ''; }
+    $d = fer_paths()['datadir'];
+    $c = fer_config();
+    return meld_nachholen($s, $stand, $jetzt, $d, function () use ($c) { return array('block' => fer_meld_block($c), 'm' => fer_meld_block($c)['sperre_min']); });
 }
 
 /** Der Knopf "Testmeldung senden": array(angenommen, Satz). Geht an Haken, Sperre und Bremse vorbei. */

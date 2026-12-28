@@ -10,6 +10,14 @@ Bundesländern/Kantonen.
 
 Kompatibel mit LoxBerry 3.x und **LoxBerry 4** (reines PHP, PHP 7.4 und 8.x).
 
+## Neu in 1.2.55
+
+- **Brückentage im Januar nur einmal:** Die Übersicht der Brückentage kam nach jedem Neustart des LoxBerry im Januar noch einmal. Das Plugin merkt sich jetzt dauerhaft, dass sie in diesem Jahr schon hinausging, auch über ein Update hinweg.
+- **Vorabendmeldung nur einmal am Tag:** Startete der LoxBerry in der Stunde nach der Meldezeit neu, wurde die Meldung für den nächsten Tag wiederholt. Auch das merkt sich das Plugin jetzt dauerhaft.
+- **Keine Ansage vor der Einrichtung:** Solange das Plugin nicht eingerichtet ist, sagt es nichts an. Bisher galten bis dahin die Ferien und Feiertage der Vorgaberegion Bayern.
+- **Ansagen und SignalBot:** Liegt dieselbe Meldung mehrfach in der Warteliste, geht nur die letzte hinaus. Was während einer laufenden Ansage dazukommt, geht gleich danach hinaus und bleibt nicht liegen. Ist der MQTT-Broker zur Meldezeit gerade nicht erreichbar, kommt die Vorabendmeldung über SignalBot nach, sobald er wieder da ist, längstens eine Stunde nach der Meldezeit; die Übersicht der Brückentage kommt im Januar ebenso nach. Bisher gingen sie verloren. Ist der MQTT-Broker gerade nicht erreichbar, geht die Meldung an SignalBot hinaus, sobald er wieder da ist; bisher ging sie verloren.
+- **Healthcheck bei voller oder gesperrter Speicherkarte:** Lassen sich Daten- oder Konfigurationsordner des Plugins nicht beschreiben, nennt der Healthcheck das jetzt als Warnung.
+
 ## Neu in 1.2.54
 
 - **Neu – Zustand im Healthcheck des LoxBerry:** Das Plugin meldet dem LoxBerry selbst, ob es arbeitet. Geprüft wird: minütlicher Lauf, Alter des letzten Abrufs, Ferien- und Feiertagsdaten für heute und morgen, eingetragener Kalender, Sprachausgabe, MQTT-Gateway und Befehlsbrücke. Zu sehen ist das in LoxBerry unter *Healthcheck*.
